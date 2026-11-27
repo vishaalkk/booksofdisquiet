@@ -9,6 +9,7 @@
     <meta property="og:description" content="Vishal's Book Collection">
     <meta property="og:image" content="https://booksofdisquiet.com/og-image.png">
     <meta property="og:url" content="https://booksofdisquiet.com/">
+    {% if site.cartoKey %}<meta name="carto-key" content="{{ site.cartoKey }}">{% endif %}
     <link rel="stylesheet" href="{{ '/style.css' | url }}">
     <!-- Leaflet Map CSS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
@@ -56,16 +57,19 @@
                 <h2>V:\ARCHIVES\</h2>
             </div>
             <div class="folder-tree" id="folderTree">
-                <div class="tree-item active" data-folder="all" data-view="grid">
-                    <span class="folder-icon">📂</span> Books In My Collection
+                <div class="tree-item active" data-type="all" data-value="" data-label="Books In My Collection">
+                    <span class="folder-icon">📂</span><span class="tree-label">Books In My Collection</span>
+                </div>
+                <div class="tree-item" data-type="recent" data-value="" data-label="Recently Acquired">
+                    <span class="folder-icon">🆕</span><span class="tree-label">Recently Acquired</span><span class="tree-count" id="recentCount"></span>
                 </div>
 
                 <div class="tree-section">SYSTEM</div>
-                <div class="tree-item" data-folder="system-map" data-view="map">
-                    <span class="folder-icon">🗺️</span> World Map.exe
+                <div class="tree-item" data-type="view" data-value="map" data-label="World Map.exe">
+                    <span class="folder-icon">🗺️</span><span class="tree-label">World Map.exe</span>
                 </div>
-                <div class="tree-item" data-folder="system-stats" data-view="stats">
-                    <span class="folder-icon">📊</span> Disk Utility.exe
+                <div class="tree-item" data-type="view" data-value="stats" data-label="Disk Utility.exe">
+                    <span class="folder-icon">📊</span><span class="tree-label">Disk Utility.exe</span>
                 </div>
                 
                 <div class="tree-section collapsible" data-target="languageFolders">
@@ -91,12 +95,13 @@
 
                 <div class="tree-section collapsible" data-target="statusFolders">
                     <span class="collapse-icon">+</span> STATUS
-                </div>                <div class="folder-group collapsed" id="statusFolders">
-                    <div class="tree-item" data-folder="status-read" data-view="grid">
-                        <span class="folder-icon">📁</span> Read
+                </div>
+                <div class="folder-group collapsed" id="statusFolders">
+                    <div class="tree-item" data-type="status" data-value="read" data-label="Read">
+                        <span class="folder-icon">📁</span><span class="tree-label">Read</span>
                     </div>
-                    <div class="tree-item" data-folder="status-unread" data-view="grid">
-                        <span class="folder-icon">📁</span> Unread
+                    <div class="tree-item" data-type="status" data-value="unread" data-label="Unread">
+                        <span class="folder-icon">📁</span><span class="tree-label">Unread</span>
                     </div>
                 </div>
             </div>
@@ -106,7 +111,11 @@
         <section class="content-pane">
             <div class="pane-header window-controls">
                 <h2 id="currentFolderName">Books In My Collection</h2>
-                <div class="window-stats" id="folderStats">{{ books | size }} items</div>
+                <div class="window-meta">
+                    <div class="window-stats" id="folderStats">{{ books | size }} items</div>
+                    <button type="button" class="mini-btn mini-btn-pink" id="pullRandomBtn" title="Pull a random book from this folder">⚄ Random</button>
+                    <button type="button" class="mini-btn" id="copyLinkBtn" title="Copy a link to this folder">⧉ Link</button>
+                </div>
             </div>
             
             <!-- View 1: The Grid (Existing) -->
@@ -124,6 +133,7 @@
                          data-genre="{{ book['Genre/Category'] | escape | downcase }}"
                          data-price="{{ book['Purchase Price'] | escape }}"
                          data-date="{{ book['Purchase Date'] | escape }}"
+                         data-rating="{{ book.Ratings | escape }}"
                          data-read="{% if book.Read == 'checked' or book.Read == true %}true{% else %}false{% endif %}">
                     {% assign cat_index = forloop.index | modulo: 4 %}
                     <div class="card-cat-container">
@@ -165,7 +175,7 @@
                     <div class="card-header">
                         <div class="card-top-row">
                             <h3>{{ book.Author }}</h3>
-                            <button class="view-receipt-btn">RECEIPT.TXT</button>
+                            <button type="button" class="view-receipt-btn">RECEIPT.TXT</button>
                         </div>
                         <h2>{{ book.Title }}</h2>
                     </div>
@@ -213,9 +223,17 @@
             <!-- View 3: Stats -->
             <div id="statsView" class="system-view">
                 <div class="stats-grid">
+                    <div class="stats-card wide">
+                        <h3>Acquisition Log</h3>
+                        <div id="heatmapChart"></div>
+                    </div>
                     <div class="stats-card">
-                        <h3>Read Progress</h3>
-                        <div class="chart-container" id="readChart"></div>
+                        <h3>Ratings Spread</h3>
+                        <div class="chart-container" id="ratingChart"></div>
+                    </div>
+                    <div class="stats-card">
+                        <h3>Acquisition Cities</h3>
+                        <div class="chart-container" id="locationChart"></div>
                     </div>
                     <div class="stats-card">
                         <h3>Language Breakdown</h3>
@@ -226,8 +244,8 @@
                         <div class="chart-container" id="writerChart"></div>
                     </div>
                     <div class="stats-card">
-                        <h3>Acquisition Locations</h3>
-                        <div class="chart-container" id="locationChart"></div>
+                        <h3>Read Progress</h3>
+                        <div class="chart-container" id="readChart"></div>
                     </div>
                 </div>
             </div>

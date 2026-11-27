@@ -46,6 +46,7 @@ jobs:
           AIRTABLE_API_KEY: ${{ secrets.AIRTABLE_API_KEY }}
           AIRTABLE_BASE_ID: ${{ secrets.AIRTABLE_BASE_ID }}
           AIRTABLE_TABLE_NAME: ${{ secrets.AIRTABLE_TABLE_NAME }}
+          CARTO_API_KEY: ${{ secrets.CARTO_API_KEY }}
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

@@ -3,3 +3,4 @@ README.md
 .gitignore
 package.json
 package-lock.json
+.remember/
