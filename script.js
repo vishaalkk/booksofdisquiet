@@ -71,13 +71,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const recentCutoff = new Date(today.getFullYear(), today.getMonth(), today.getDate() - RECENT_DAYS);
     const isRecent = b => !!b.date && b.date >= recentCutoff;
 
+    // Co-authors are written "George Lakoff & Mark Johnson" in Airtable
+    const splitAuthors = s => s.split(/\s*&\s*/).map(a => a.trim()).filter(Boolean);
+    const authorNames = new Map(); // "mark johnson" -> "Mark Johnson"
+
     const books = cards.map(card => {
         const d = card.dataset;
+        const h3 = card.querySelector('.card-header h3');
         const fromLine = card.querySelector('.meta-data p');
         const b = {
             card,
             title: d.title || '',
-            author: d.author || '',
+            authors: splitAuthors(d.author || ''),
             store: d.store || '',
             language: d.language || '',
             genre: (d.genre || '').trim(),
@@ -87,11 +92,15 @@ document.addEventListener('DOMContentLoaded', () => {
             rawDate: d.date || '',
             date: parseDate(d.date),
             titleText: card.querySelector('.card-header h2').textContent.trim(),
-            authorText: card.querySelector('.card-header h3').textContent.trim(),
+            authorText: h3.textContent.trim(),
             storeText: d.store && fromLine ? fromLine.textContent.replace(/^\s*From:\s*/, '').trim() : '',
             langText: (card.querySelector('.lang-tag') || {}).textContent || titleCase(d.language || '')
         };
-        b.searchText = norm([b.title, b.author, b.store, b.genre, b.language].join(' '));
+        const display = splitAuthors(b.authorText);
+        b.authors.forEach((a, i) => { if (!authorNames.has(a)) authorNames.set(a, display[i] || titleCase(a)); });
+        // Each co-author's name on the card links to their own writer page
+        h3.innerHTML = b.authors.map(a => `<span class="author-link" data-author="${esc(a)}">${esc(authorNames.get(a))}</span>`).join(' &amp; ');
+        b.searchText = norm([b.title, b.authorText, b.store, b.genre, b.language].join(' '));
         if (isRecent(b)) card.classList.add('is-new');
         return b;
     });
@@ -246,7 +255,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // Floating writer portraits in the header (click -> their writer page)
     const titleContainerEl = document.querySelector('.title-container');
     shuffleArray([...writers]).slice(0, 2).forEach((writer, index) => {
-        const owned = books.filter(b => sameWriter(b.authorText, writer.name));
+        const authorKey = [...authorNames.keys()].find(a => sameWriter(authorNames.get(a), writer.name));
+        const owned = authorKey ? books.filter(b => b.authors.includes(authorKey)) : [];
         const wrapper = document.createElement('div');
         wrapper.className = 'floating-writer-wrapper' + (owned.length ? ' clickable' : '');
 
@@ -268,7 +278,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (owned.length) {
             wrapper.addEventListener('click', () => {
-                selectFolder('author', owned[0].author);
+                selectFolder('author', authorKey);
                 document.querySelector('.system-container').scrollIntoView({ behavior: 'smooth' });
             });
         }
@@ -332,7 +342,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // =========================================================
     function countBy(fn) {
         const m = new Map();
-        books.forEach(b => { const k = fn(b); if (k) m.set(k, (m.get(k) || 0) + 1); });
+        books.forEach(b => [].concat(fn(b)).forEach(k => { if (k) m.set(k, (m.get(k) || 0) + 1); }));
         return m;
     }
     const firstBook = (field, value) => books.find(b => b[field] === value);
@@ -401,7 +411,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     buildFlatFolder('languageFolders', 'language', 'language', v => firstBook('language', v).langText);
-    buildFlatFolder('authorFolders', 'author', 'author', v => firstBook('author', v).authorText, 'filter writers…');
+    buildFlatFolder('authorFolders', 'author', 'authors', v => authorNames.get(v), 'filter writers…');
     buildFlatFolder('storeFolders', 'store', 'store', v => firstBook('store', v).storeText || titleCase(v), 'filter bookstores…');
 
     // Genres: nested "Fiction > Literary" tree built from "fiction (literary)"
@@ -523,6 +533,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function switchView(view) {
         currentView = VIEWS[view] ? view : 'grid';
         Object.entries(VIEWS).forEach(([name, el]) => el.classList.toggle('active-view', name === currentView));
+        $('pullRandomBtn').hidden = currentView !== 'grid';
         RENDER[currentView]();
     }
 
@@ -534,7 +545,7 @@ document.addEventListener('DOMContentLoaded', () => {
             case 'language': return b.language === value;
             case 'genre': return !!b.genre && parseGenre(b.genre).parent === value;
             case 'subgenre': return b.genre === value;
-            case 'author': return b.author === value;
+            case 'author': return b.authors.includes(value);
             case 'store': return b.store === value;
             case 'month': return !!b.date && monthKey(b.date) === value;
             default: return true;
@@ -568,10 +579,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Writer page: a dossier banner at the top of any WRITER folder
     function renderDossier() {
-        const owned = current.type === 'author' ? books.filter(b => b.author === current.value) : [];
+        const owned = current.type === 'author' ? books.filter(b => b.authors.includes(current.value)) : [];
         if (!owned.length) { dossier.hidden = true; return; }
 
-        const name = owned[0].authorText;
+        const name = authorNames.get(current.value);
         const writer = writers.find(w => sameWriter(w.name, name));
         const theirQuotes = quotes.filter(q => sameWriter(q.author, name));
         const quote = theirQuotes[Math.floor(Math.random() * theirQuotes.length)];
@@ -783,7 +794,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     ${moneyFacts.map(([k, v]) => `<div class="money"><dt>${k}</dt><dd>${v}</dd></div>`).join('')}
                 </dl>
                 <div class="heat-legend">less <i class="heat-cell l0"></i><i class="heat-cell l1"></i><i class="heat-cell l2"></i><i class="heat-cell l3"></i><i class="heat-cell l4"></i> more</div>
-                <p class="stats-note">Click a square to see what came home that month.</p>
+                <p class="stats-note">${canHover ? 'Hover a square for details, click it to see what came home that month.' : 'Tap a square for details.'}</p>
             </div>
         </div>`;
     }
@@ -805,45 +816,68 @@ document.addEventListener('DOMContentLoaded', () => {
             topEntries(countBy(b => b.language), 6).map(([v, n]) => [firstBook('language', v).langText, n, v]),
             'language');
         $('writerChart').innerHTML = barRows(
-            topEntries(countBy(b => b.author), 6).map(([v, n]) => [firstBook('author', v).authorText, n, v]),
+            topEntries(countBy(b => b.authors), 6).map(([v, n]) => [authorNames.get(v), n, v]),
             'author');
         const read = books.filter(b => b.read).length;
         $('readChart').innerHTML = barRows([['Read', read], ['Unread', books.length - read]]);
     }
 
-    // Acquisition Log tooltip: month, books, money
-    function showHeatTip(cell) {
+    // Acquisition Log tooltip: hover on desktop; on touch screens a tap pins it with a "See books" button
+    const canHover = window.matchMedia('(hover: hover)').matches;
+    const HEAT_CELL = '.heatmap .heat-cell[data-tip-month]';
+
+    function showHeatTip(cell, pinned = false) {
         const wrap = cell.closest('.heat-wrap');
-        const tip = wrap && wrap.querySelector('.heat-tip');
-        if (!tip) return;
+        const tip = wrap.querySelector('.heat-tip');
         const d = cell.dataset;
         tip.innerHTML = `<span class="heat-tip-month">${esc(d.tipMonth)}</span>` +
-            `<span class="heat-tip-body">${esc(d.tipBooks)}${d.tipSpent ? ` · ${esc(d.tipSpent)}` : ''}</span>`;
+            `<span class="heat-tip-body">${esc(d.tipBooks)}${d.tipSpent ? ` · ${esc(d.tipSpent)}` : ''}</span>` +
+            (pinned && d.month ? `<button type="button" class="heat-tip-open" data-month="${d.month}">See books →</button>` : '');
+        tip.classList.toggle('pinned', pinned);
         tip.hidden = false;
+        wrap.querySelectorAll('.heat-cell.selected').forEach(c => c.classList.remove('selected'));
+        if (pinned) cell.classList.add('selected');
+
+        // Centre above the cell, but keep the label inside the card on narrow screens
         const c = cell.getBoundingClientRect(), w = wrap.getBoundingClientRect();
-        tip.style.left = `${c.left - w.left + c.width / 2}px`;
+        const half = tip.offsetWidth / 2;
+        const x = Math.min(Math.max(c.left - w.left + c.width / 2, half), w.width - half);
+        tip.style.left = `${x}px`;
         tip.style.top = `${c.top - w.top}px`;
     }
     function hideHeatTip() {
         const tip = statsView.querySelector('.heat-tip');
-        if (tip) tip.hidden = true;
+        if (!tip) return;
+        tip.hidden = true;
+        tip.classList.remove('pinned');
+        statsView.querySelectorAll('.heat-cell.selected').forEach(c => c.classList.remove('selected'));
     }
-    ['mouseover', 'focusin'].forEach(evt => statsView.addEventListener(evt, e => {
-        const cell = e.target.closest('.heatmap .heat-cell[data-tip-month]');
-        if (cell) showHeatTip(cell);
-    }));
-    ['mouseout', 'focusout'].forEach(evt => statsView.addEventListener(evt, e => {
-        if (e.target.closest('.heatmap .heat-cell[data-tip-month]')) hideHeatTip();
-    }));
+    if (canHover) {
+        ['mouseover', 'focusin'].forEach(evt => statsView.addEventListener(evt, e => {
+            const cell = e.target.closest(HEAT_CELL);
+            if (cell) showHeatTip(cell);
+        }));
+        ['mouseout', 'focusout'].forEach(evt => statsView.addEventListener(evt, e => {
+            if (e.target.closest(HEAT_CELL)) hideHeatTip();
+        }));
+    }
 
     const openStatRow = target => {
         const row = target.closest('.stat-row.clickable');
         if (row) selectFolder(row.dataset.type, row.dataset.value);
     };
     statsView.addEventListener('click', e => {
-        const cell = e.target.closest('.heat-cell[data-month]');
-        if (cell) selectFolder('month', cell.dataset.month);
-        else openStatRow(e.target);
+        const open = e.target.closest('.heat-tip-open');
+        if (open) return selectFolder('month', open.dataset.month);
+        const cell = e.target.closest(HEAT_CELL);
+        if (cell && canHover) {
+            if (cell.dataset.month) selectFolder('month', cell.dataset.month);
+        } else if (cell) {
+            showHeatTip(cell, true);
+        } else {
+            hideHeatTip();
+            openStatRow(e.target);
+        }
     });
     // Rows are divs (not buttons), so wire up Enter for keyboard users
     statsView.addEventListener('keydown', e => { if (e.key === 'Enter') openStatRow(e.target); });
@@ -950,7 +984,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!card) return;
         const book = books.find(b => b.card === card);
         if (e.target.closest('.view-receipt-btn')) return showThermalReceipt(book);
-        if (e.target.closest('.card-header h3') && current.type !== 'author') selectFolder('author', book.author);
+        const author = e.target.closest('.author-link');
+        if (author && !(current.type === 'author' && current.value === author.dataset.author)) selectFolder('author', author.dataset.author);
     });
 
     const closeReceipt = () => { receiptModal.style.display = 'none'; };
